@@ -1,7 +1,10 @@
 using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
 using System.Drawing.Text;
+using System.IO;
+using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
 namespace ChargeTray
@@ -68,7 +71,9 @@ namespace ChargeTray
             return Green;
         }
 
+        // ------------------------------------------------------------------ fonts
         static string iconFamily;
+        /// <summary>Windows' own symbol font, used for buttons and menu commands.</summary>
         public static string IconFamily
         {
             get
@@ -85,11 +90,112 @@ namespace ChargeTray
         }
 
         public static Font IconFont(float px) { return new Font(IconFamily, px, GraphicsUnit.Pixel); }
+
+        static bool? variable;
+        static bool HasFamily(string name)
+        {
+            try { using (new FontFamily(name)) return true; } catch { return false; }
+        }
+
+        /// <summary>Segoe UI Variable (the Windows 11 UI font) when present, Segoe UI otherwise.</summary>
         public static Font UiFont(float px, bool bold = false)
         {
+            if (variable == null) variable = HasFamily("Segoe UI Variable Text");
+            if (variable.Value)
+            {
+                // optical sizes: "Display" is drawn for large text, "Text" for body text
+                string name = px >= 17
+                    ? (bold ? "Segoe UI Variable Display Semib" : "Segoe UI Variable Display")
+                    : (bold ? "Segoe UI Variable Text Semibold" : "Segoe UI Variable Text");
+                try { return new Font(name, px, GraphicsUnit.Pixel); } catch { }
+            }
             return new Font(bold ? "Segoe UI Semibold" : "Segoe UI", px, GraphicsUnit.Pixel);
         }
 
+        static bool? bahn;
+        /// <summary>Narrow, sharp digits for tiny tray icons (Bahnschrift ships with Windows 10/11).</summary>
+        public static Font DigitFont(float px, bool condensed)
+        {
+            if (bahn == null) bahn = HasFamily("Bahnschrift Condensed");
+            if (bahn.Value)
+            {
+                try
+                {
+                    return condensed ? new Font("Bahnschrift Condensed", px, FontStyle.Bold, GraphicsUnit.Pixel)
+                                     : new Font("Bahnschrift SemiBold SemiConden", px, GraphicsUnit.Pixel);
+                }
+                catch { }
+            }
+            return new Font("Segoe UI", px * 0.85f, FontStyle.Bold, GraphicsUnit.Pixel);
+        }
+
+        // ------------------------------------------------------------------ device icons (Material Icons)
+        static readonly object fontLock = new object();
+        static PrivateFontCollection deviceFonts;
+        static IntPtr deviceFontMem;
+        static FontFamily deviceFamily;
+
+        /// <summary>A FontFamily of the embedded icon font. GDI+ objects are not thread-safe: each thread gets its own.</summary>
+        public static FontFamily NewDeviceFamily()
+        {
+            lock (fontLock)
+            {
+                if (deviceFonts == null)
+                {
+                    deviceFonts = new PrivateFontCollection();
+                    try
+                    {
+                        using (var s = typeof(Theme).Assembly.GetManifestResourceStream("ChargeTray.MaterialIcons.ttf"))
+                        using (var ms = new MemoryStream())
+                        {
+                            s.CopyTo(ms);
+                            var data = ms.ToArray();
+                            deviceFontMem = Marshal.AllocCoTaskMem(data.Length);   // must stay alive while the font is used
+                            Marshal.Copy(data, 0, deviceFontMem, data.Length);
+                            deviceFonts.AddMemoryFont(deviceFontMem, data.Length);
+                        }
+                    }
+                    catch (Exception ex) { Scanner.Log("icon font: " + ex.Message); }
+                }
+                var fams = deviceFonts.Families;
+                return fams.Length > 0 ? new FontFamily(fams[0].Name, deviceFonts) : new FontFamily(IconFamily);
+            }
+        }
+
+        /// <summary>The icon font for the UI thread.</summary>
+        public static FontFamily DeviceFamily
+        {
+            get { if (deviceFamily == null) deviceFamily = NewDeviceFamily(); return deviceFamily; }
+        }
+
+        /// <summary>
+        /// Draws a Material icon: <paramref name="box"/> is the icon's design square (the artwork uses ~20/24 of it),
+        /// centred in <paramref name="r"/>.
+        /// </summary>
+        public static void DrawDevice(Graphics g, char glyph, float box, Color c, RectangleF r, FontFamily fam = null)
+        {
+            fam = fam ?? DeviceFamily;
+            float x = r.X + (r.Width - box) / 2f, y = r.Y + (r.Height - box) / 2f;
+            float asc = box * fam.GetCellAscent(FontStyle.Regular) / fam.GetEmHeight(FontStyle.Regular);
+            using (var p = new GraphicsPath())
+            {
+                p.AddString(glyph.ToString(), fam, (int)FontStyle.Regular, box, new PointF(x, y + box - asc), StringFormat.GenericTypographic);
+                var old = g.SmoothingMode;
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (var b = new SolidBrush(c)) g.FillPath(b, p);
+                g.SmoothingMode = old;
+            }
+        }
+
+        public static Bitmap DeviceBitmap(char glyph, int size, Color c)
+        {
+            var bmp = new Bitmap(size, size);
+            using (var g = Graphics.FromImage(bmp))
+                DrawDevice(g, glyph, size * 1.1f, c, new RectangleF(0, 0, size, size));
+            return bmp;
+        }
+
+        // ------------------------------------------------------------------ shapes and symbols
         public static GraphicsPath Round(RectangleF r, float rad)
         {
             var p = new GraphicsPath();
@@ -130,66 +236,89 @@ namespace ChargeTray
         public static Icon Render(int? level, DeviceKind kind, TrayStyle style, bool active, bool charging,
                                   int threshold, bool colored, int size)
         {
-            using (var bmp = new Bitmap(size, size, System.Drawing.Imaging.PixelFormat.Format32bppArgb))
+            using (var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb))
             {
                 using (var g = Graphics.FromImage(bmp))
                 {
                     g.SmoothingMode = SmoothingMode.AntiAlias;
-                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
                     g.Clear(Color.Transparent);
-                    Color fg = Theme.TaskbarIsLight() ? Color.FromArgb(25, 25, 25) : Color.White;
-                    Color lc = Theme.LevelColor(level, threshold, active);
-                    if (!active) fg = Color.FromArgb(150, fg);
-                    // Auto = the app itself (battery glyph), used when no device is connected
-                    var glyph = kind == DeviceKind.Auto ? (char)0xE83F : Kinds.Get(kind).Glyph;
+                }
+                Color fg = Theme.TaskbarIsLight() ? Color.FromArgb(25, 25, 25) : Color.White;
+                Color lc = Theme.LevelColor(level, threshold, active);
+                if (!active) fg = Color.FromArgb(150, fg);
+                // Auto = the app itself (battery), used when no device is connected
+                char glyph = kind == DeviceKind.Auto ? Mi.Battery : Kinds.Get(kind).Glyph;
+                Color hi = charging ? Theme.Green : lc;
+                if (Theme.TaskbarIsLight()) hi = Theme.Blend(hi, Color.Black, 0.3f);
 
-                    if (!level.HasValue)
+                if (!level.HasValue)
+                    Draw(bmp, g => Theme.DrawDevice(g, glyph, size * 1.15f, fg, new RectangleF(0, 0, size, size)));
+                else if (style == TrayStyle.Percent)
+                {
+                    bool low = level.Value <= threshold && active;
+                    Color tc = charging ? hi : (colored || low) ? lc : fg;
+                    var t = Text.Make(level.Value.ToString(), size, level.Value >= 100 ? 0.82f : 1f, level.Value >= 100, tc);
+                    t.Over(bmp, (size - t.Ink.Width) / 2, (size - t.Ink.Height) / 2 - (charging ? 1 : 0));
+                    t.Dispose();
+                    if (charging)
+                        Draw(bmp, g => { using (var b = new SolidBrush(hi)) g.FillRectangle(b, size * 0.2f, size - Math.Max(1, size / 16), size * 0.6f, Math.Max(1, size / 16)); });
+                }
+                else if (style == TrayStyle.Overlay)
+                {
+                    // device icon in the upper-left, a big number in the lower-right with a clear gap around it
+                    Draw(bmp, g => Theme.DrawDevice(g, glyph, size * 1.05f, fg, new RectangleF(-size * 0.16f, -size * 0.16f, size, size)));
+                    var t = Text.Make(level.Value.ToString(), size, level.Value >= 100 ? 0.72f : 0.86f, true, hi);
+                    int x = size - t.Ink.Width, y = size - t.Ink.Height;
+                    t.Knock(bmp, x, y, Math.Max(1, size / 16));
+                    t.Over(bmp, x, y);
+                    t.Dispose();
+                }
+                else if (style == TrayStyle.Badge)
+                {
+                    Draw(bmp, g => Theme.DrawDevice(g, glyph, size * 1.0f, fg, new RectangleF(-size * 0.14f, -size * 0.16f, size, size)));
+                    var t = Text.Make(level.Value.ToString(), size, level.Value >= 100 ? 0.6f : 0.7f, true, Color.FromArgb(18, 18, 18));
+                    int pad = Math.Max(1, size / 12), bh = t.Ink.Height + 2 * pad, bw = Math.Min(size, t.Ink.Width + 2 * pad + 1);
+                    var badge = new Rectangle(size - bw, size - bh, bw, bh);
+                    Draw(bmp, g =>
                     {
-                        Theme.DrawGlyph(g, glyph, size * 0.82f, fg, new RectangleF(0, 0, size, size));
-                    }
-                    else if (style == TrayStyle.Overlay)
-                    {
-                        Color nc = charging ? Theme.Green : lc;
-                        if (Theme.TaskbarIsLight()) nc = Theme.Blend(nc, Color.Black, 0.35f);
-                        DrawIconNumber(g, glyph, level.Value, nc, fg, size);
-                    }
-                    else if (style == TrayStyle.Badge)
-                    {
-                        DrawOverlay(g, glyph, level.Value, charging ? Theme.Green : lc, fg, size);
-                    }
-                    else if (style == TrayStyle.Percent)
-                    {
-                        bool low = level.Value <= threshold && active;
-                        Color tc = (colored || low) ? lc : fg;
-                        DrawNumber(g, level.Value, tc, size);
-                        if (charging)
-                            using (var p = new Pen(Theme.Green, Math.Max(1f, size / 16f)))
-                                g.DrawLine(p, size * 0.15f, size - p.Width / 2, size * 0.85f, size - p.Width / 2);
-                    }
-                    else if (style == TrayStyle.Ring)
+                        var old = g.CompositingMode;
+                        g.CompositingMode = CompositingMode.SourceCopy;
+                        using (var clear = new SolidBrush(Color.Transparent))
+                        using (var gp = Theme.Round(RectangleF.Inflate(badge, Math.Max(1, size / 16), Math.Max(1, size / 16)), bh / 2.4f))
+                            g.FillPath(clear, gp);
+                        g.CompositingMode = old;
+                        using (var b = new SolidBrush(hi)) using (var p = Theme.Round(badge, bh / 3f)) g.FillPath(b, p);
+                    });
+                    t.Over(bmp, badge.X + (badge.Width - t.Ink.Width + 1) / 2, badge.Y + pad);
+                    t.Dispose();
+                }
+                else if (style == TrayStyle.Ring)
+                {
+                    Draw(bmp, g =>
                     {
                         float w = Math.Max(2f, size / 8f);
                         var r = new RectangleF(w / 2, w / 2, size - w, size - w);
-                        using (var tp = new Pen(Color.FromArgb(70, fg), w))
-                            g.DrawEllipse(tp, r);
-                        using (var lp = new Pen(lc, w) { StartCap = LineCap.Round, EndCap = LineCap.Round })
+                        using (var tp = new Pen(Color.FromArgb(70, fg), w)) g.DrawEllipse(tp, r);
+                        using (var lp = new Pen(hi, w) { StartCap = LineCap.Round, EndCap = LineCap.Round })
                             if (level.Value > 0) g.DrawArc(lp, r, -90, 360f * level.Value / 100f);
-                        Theme.DrawGlyph(g, charging ? (char)0xE945 : glyph, size * 0.48f, fg,
-                            new RectangleF(0, size * 0.04f, size, size));
-                    }
-                    else
+                        Theme.DrawDevice(g, charging ? Mi.Bolt : glyph, size * 0.66f, fg, new RectangleF(0, 0, size, size));
+                    });
+                }
+                else
+                {
+                    Draw(bmp, g =>
                     {
                         float bh = Math.Max(3f, size / 5.5f);
-                        Theme.DrawGlyph(g, glyph, size * 0.68f, fg, new RectangleF(0, -size * 0.02f, size, size - bh));
+                        Theme.DrawDevice(g, glyph, size * 0.98f, fg, new RectangleF(0, -size * 0.04f, size, size - bh));
                         var tr = new RectangleF(size * 0.06f, size - bh - 0.5f, size * 0.88f, bh);
                         using (var tb = new SolidBrush(Color.FromArgb(90, fg)))
                         using (var path = Theme.Round(tr, bh / 3))
                             g.FillPath(tb, path);
                         float fw = Math.Max(bh / 1.5f, tr.Width * level.Value / 100f);
-                        using (var lb = new SolidBrush(charging ? Theme.Green : lc))
+                        using (var lb = new SolidBrush(hi))
                         using (var path = Theme.Round(new RectangleF(tr.X, tr.Y, fw, tr.Height), bh / 3))
                             g.FillPath(lb, path);
-                    }
+                    });
                 }
                 IntPtr h = bmp.GetHicon();
                 var icon = (Icon)Icon.FromHandle(h).Clone();
@@ -198,112 +327,97 @@ namespace ChargeTray
             }
         }
 
+        static void Draw(Bitmap bmp, Action<Graphics> a)
+        {
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                a(g);
+            }
+        }
+
         /// <summary>
-        /// Full-size device icon with the charge number in the lower-right corner; the icon is cut away
-        /// around the digits so both stay readable at 16 px.
+        /// Hinted digits cut to their ink and placed on whole pixels, so they stay sharp at 16 px
+        /// (drawing text as a path would blur every edge).
         /// </summary>
-        static void DrawIconNumber(Graphics g, char glyph, int value, Color numColor, Color fg, int size)
+        sealed class Text : IDisposable
         {
-            Theme.DrawGlyph(g, glyph, size * 0.80f, fg, new RectangleF(-size * 0.13f, -size * 0.15f, size, size));
-            string s = value.ToString();
-            using (var fam = new FontFamily("Segoe UI"))
-            using (var path = new GraphicsPath())
+            public Bitmap Bmp;
+            public Rectangle Ink;
+
+            public static Text Make(string s, int size, float scale, bool condensed, Color c)
             {
-                path.AddString(s, fam, (int)FontStyle.Bold, 100f, PointF.Empty, StringFormat.GenericTypographic);
-                var b = path.GetBounds();
-                float th = (float)Math.Round(size * 0.45f);                 // 16 px icon -> 7 px digits
-                float k = th / b.Height, sx = 1f;
-                float tw = b.Width * k, maxW = size - 1f;
-                if (tw > maxW) { sx = maxW / tw; tw = maxW; }                // squeeze "100"
-                float cx = size - tw / 2f, cy = size - th / 2f;
-                using (var m = new Matrix())
+                float px = (float)Math.Round(size * scale);
+                var bmp = new Bitmap((int)(px * 3) + 8, (int)(px * 2) + 8, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(bmp))
+                using (var f = Theme.DigitFont(px, condensed))
+                using (var b = new SolidBrush(c))
                 {
-                    m.Translate(cx, cy);
-                    m.Scale(k * sx, k);
-                    m.Translate(-(b.X + b.Width / 2f), -(b.Y + b.Height / 2f));
-                    path.Transform(m);
+                    g.Clear(Color.Transparent);
+                    g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+                    g.DrawString(s, f, b, 4, 4, StringFormat.GenericTypographic);
                 }
-                // transparent halo around the digits
-                float halo = Math.Max(1.2f, size / 12f);
-                var old = g.CompositingMode;
-                g.CompositingMode = CompositingMode.SourceCopy;
-                using (var pen = new Pen(Color.Transparent, halo * 2) { LineJoin = LineJoin.Round })
-                using (var clear = new SolidBrush(Color.Transparent))
-                {
-                    g.DrawPath(pen, path);
-                    g.FillPath(clear, path);
-                }
-                g.CompositingMode = old;
-                using (var br = new SolidBrush(numColor))
-                    g.FillPath(br, path);
+                var px32 = Pixels(bmp);
+                int x0 = int.MaxValue, y0 = int.MaxValue, x1 = -1, y1 = -1;
+                for (int y = 0; y < bmp.Height; y++)
+                    for (int x = 0; x < bmp.Width; x++)
+                        if ((px32[y * bmp.Width + x] >> 24 & 0xFF) > 24)
+                        { if (x < x0) x0 = x; if (y < y0) y0 = y; if (x > x1) x1 = x; if (y > y1) y1 = y; }
+                if (x1 < 0) { x0 = y0 = 0; x1 = y1 = 0; }
+                return new Text { Bmp = bmp, Ink = Rectangle.FromLTRB(x0, y0, x1 + 1, y1 + 1) };
             }
+
+            /// <summary>Paints the digits onto <paramref name="dst"/> with their top-left ink pixel at (x, y).</summary>
+            public void Over(Bitmap dst, int x, int y)
+            {
+                using (var g = Graphics.FromImage(dst))
+                {
+                    g.CompositingMode = CompositingMode.SourceOver;
+                    g.DrawImage(Bmp, new Rectangle(x, y, Ink.Width, Ink.Height), Ink, GraphicsUnit.Pixel);
+                }
+            }
+
+            /// <summary>Clears <paramref name="dst"/> within <paramref name="r"/> pixels of the digits.</summary>
+            public void Knock(Bitmap dst, int x, int y, int r)
+            {
+                var src = Pixels(Bmp);
+                var d = Pixels(dst);
+                int w = dst.Width, h = dst.Height;
+                for (int dy = 0; dy < h; dy++)
+                    for (int dx = 0; dx < w; dx++)
+                    {
+                        int m = 0;
+                        for (int oy = -r; oy <= r && m < 255; oy++)
+                            for (int ox = -r; ox <= r; ox++)
+                            {
+                                int sx = dx + ox - x + Ink.X, sy = dy + oy - y + Ink.Y;
+                                if (sx < Ink.X || sy < Ink.Y || sx >= Ink.Right || sy >= Ink.Bottom) continue;
+                                m = Math.Max(m, src[sy * Bmp.Width + sx] >> 24 & 0xFF);
+                            }
+                        if (m == 0) continue;
+                        int p = d[dy * w + dx], a = (p >> 24 & 0xFF) * (255 - m) / 255;
+                        d[dy * w + dx] = (a << 24) | (p & 0xFFFFFF);
+                    }
+                SetPixels(dst, d);
+            }
+
+            public void Dispose() { Bmp.Dispose(); }
         }
 
-        /// <summary>Device icon with the charge number on a coloured badge in the lower-right corner.</summary>
-        static void DrawOverlay(Graphics g, char glyph, int value, Color badgeColor, Color fg, int size)
+        static int[] Pixels(Bitmap b)
         {
-            Theme.DrawGlyph(g, glyph, size * 0.74f, fg, new RectangleF(-size * 0.12f, -size * 0.14f, size, size));
-            string s = value.ToString();
-            using (var fam = new FontFamily("Segoe UI"))
-            using (var path = new GraphicsPath())
-            {
-                path.AddString(s, fam, (int)FontStyle.Bold, 100f, PointF.Empty, StringFormat.GenericTypographic);
-                var b = path.GetBounds();
-                float bh = (float)Math.Round(size * 0.58f);                          // 16 px icon -> 9 px badge
-                float th = bh - Math.Max(2f, (float)Math.Round(size / 8f));          // digit height
-                float k = th / b.Height, sx = 1f;
-                float padX = Math.Max(1f, size / 12f);
-                float tw = b.Width * k;
-                if (tw + 2 * padX > size) { sx = (size - 2 * padX) / tw; tw = size - 2 * padX; } // squeeze "100"
-                float bw = (float)Math.Ceiling(tw + 2 * padX);
-                var badge = new RectangleF(size - bw, size - bh, bw, bh);
-
-                // cut a transparent gap around the badge so it stands apart from the device icon
-                float gp = Math.Max(1f, size / 16f);
-                var old = g.CompositingMode;
-                g.CompositingMode = CompositingMode.SourceCopy;
-                using (var gap = Theme.Round(RectangleF.Inflate(badge, gp, gp), bh / 2.6f))
-                using (var clear = new SolidBrush(Color.Transparent))
-                    g.FillPath(clear, gap);
-                g.CompositingMode = old;
-
-                using (var bp = Theme.Round(badge, bh / 3f))
-                using (var bb = new SolidBrush(badgeColor))
-                    g.FillPath(bb, bp);
-                using (var m = new Matrix())
-                {
-                    m.Translate(badge.X + badge.Width / 2f, badge.Y + badge.Height / 2f);
-                    m.Scale(k * sx, k);
-                    m.Translate(-(b.X + b.Width / 2f), -(b.Y + b.Height / 2f));
-                    path.Transform(m);
-                }
-                using (var tb = new SolidBrush(Color.FromArgb(18, 18, 18)))
-                    g.FillPath(tb, path);
-            }
+            var data = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+            var a = new int[b.Width * b.Height];
+            for (int y = 0; y < b.Height; y++) Marshal.Copy(data.Scan0 + y * data.Stride, a, y * b.Width, b.Width);
+            b.UnlockBits(data);
+            return a;
         }
 
-        static void DrawNumber(Graphics g, int value, Color c, int size)
+        static void SetPixels(Bitmap b, int[] a)
         {
-            string s = value.ToString();
-            using (var fam = new FontFamily("Segoe UI"))
-            using (var path = new GraphicsPath())
-            {
-                var style = FontStyle.Bold;
-                path.AddString(s, fam, (int)style, 100f, PointF.Empty, StringFormat.GenericTypographic);
-                var b = path.GetBounds();
-                float maxW = size * (s.Length >= 3 ? 1.0f : 0.98f);
-                float maxH = size * 0.78f;
-                float k = Math.Min(maxW / b.Width, maxH / b.Height);
-                using (var m = new Matrix())
-                {
-                    m.Translate(size / 2f, size / 2f);
-                    m.Scale(k * (s.Length >= 3 ? 0.98f : 1f), k);
-                    m.Translate(-(b.X + b.Width / 2), -(b.Y + b.Height / 2));
-                    path.Transform(m);
-                }
-                using (var br = new SolidBrush(c))
-                    g.FillPath(br, path);
-            }
+            var data = b.LockBits(new Rectangle(0, 0, b.Width, b.Height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            for (int y = 0; y < b.Height; y++) Marshal.Copy(a, y * b.Width, data.Scan0 + y * data.Stride, b.Width);
+            b.UnlockBits(data);
         }
     }
 }

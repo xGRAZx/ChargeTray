@@ -17,6 +17,12 @@ namespace ChargeTray
         SmartHome, Lamp, Printer, Car, PowerBank, Ups, Usb, Other
     }
 
+    /// <summary>Glyph codes in the embedded Material Icons font (Google, Apache 2.0).</summary>
+    public static class Mi
+    {
+        public const char Battery = (char)0xE1A4, BatteryCharging = (char)0xE1A3, Bolt = (char)0xEA0B;
+    }
+
     public sealed class KindInfo
     {
         public DeviceKind Kind;
@@ -29,37 +35,37 @@ namespace ChargeTray
     {
         public static readonly KindInfo[] All =
         {
-            new KindInfo(DeviceKind.Bluetooth,     "Bluetooth",        0xE702),
-            new KindInfo(DeviceKind.Headphones,    "Навушники",        0xE7F6),
-            new KindInfo(DeviceKind.Headset,       "Гарнітура",        0xE95B),
-            new KindInfo(DeviceKind.Earbuds,       "TWS-навушники",    0xF270),
-            new KindInfo(DeviceKind.Speaker,       "Колонка",          0xE7F5),
-            new KindInfo(DeviceKind.AudioWave,     "Аудіо",            0xE995),
-            new KindInfo(DeviceKind.MusicPlayer,   "Плеєр",            0xEC4F),
-            new KindInfo(DeviceKind.Microphone,    "Мікрофон",         0xE720),
-            new KindInfo(DeviceKind.Mouse,         "Мишка",            0xE962),
-            new KindInfo(DeviceKind.Keyboard,      "Клавіатура",       0xE765),
-            new KindInfo(DeviceKind.KeyboardMouse, "Клавіатура+миша",  0xE961),
-            new KindInfo(DeviceKind.Touchpad,      "Тачпад",           0xEFA5),
-            new KindInfo(DeviceKind.Gamepad,       "Геймпад",          0xE7FC),
-            new KindInfo(DeviceKind.Stylus,        "Стилус",           0xEDC6),
-            new KindInfo(DeviceKind.Phone,         "Телефон",          0xE8EA),
-            new KindInfo(DeviceKind.Tablet,        "Планшет",          0xE70A),
-            new KindInfo(DeviceKind.Laptop,        "Ноутбук",          0xE7F8),
-            new KindInfo(DeviceKind.Monitor,       "Монітор / ТВ",     0xE7F4),
-            new KindInfo(DeviceKind.Camera,        "Камера",           0xE722),
-            new KindInfo(DeviceKind.Watch,         "Годинник",         0xE916),
-            new KindInfo(DeviceKind.FitnessBand,   "Фітнес-браслет",   0xF120),
-            new KindInfo(DeviceKind.VrHeadset,     "VR / окуляри",     0xEC94),
-            new KindInfo(DeviceKind.Tracker,       "Трекер / мітка",   0xE7B7),
-            new KindInfo(DeviceKind.SmartHome,     "Розумний дім",     0xE80F),
-            new KindInfo(DeviceKind.Lamp,          "Лампа",            0xEA80),
-            new KindInfo(DeviceKind.Printer,       "Принтер",          0xE749),
-            new KindInfo(DeviceKind.Car,           "Авто",             0xE804),
-            new KindInfo(DeviceKind.PowerBank,     "Павербанк",        0xE83F),
-            new KindInfo(DeviceKind.Ups,           "ДБЖ / UPS",        0xE945),
-            new KindInfo(DeviceKind.Usb,           "USB-пристрій",     0xE88E),
-            new KindInfo(DeviceKind.Other,         "Інше",             0xE712),
+            new KindInfo(DeviceKind.Bluetooth,     "Bluetooth",        0xE1A7),
+            new KindInfo(DeviceKind.Headphones,    "Навушники",        0xF01F),
+            new KindInfo(DeviceKind.Headset,       "Гарнітура",        0xE311),
+            new KindInfo(DeviceKind.Earbuds,       "TWS-навушники",    0xF003),
+            new KindInfo(DeviceKind.Speaker,       "Колонка",          0xE32D),
+            new KindInfo(DeviceKind.AudioWave,     "Аудіо",            0xE1B8),
+            new KindInfo(DeviceKind.MusicPlayer,   "Плеєр",            0xE405),
+            new KindInfo(DeviceKind.Microphone,    "Мікрофон",         0xE029),
+            new KindInfo(DeviceKind.Mouse,         "Мишка",            0xE323),
+            new KindInfo(DeviceKind.Keyboard,      "Клавіатура",       0xE312),
+            new KindInfo(DeviceKind.KeyboardMouse, "Клавіатура+миша",  0xE1B1),
+            new KindInfo(DeviceKind.Touchpad,      "Тачпад",           0xE913),
+            new KindInfo(DeviceKind.Gamepad,       "Геймпад",          0xEA28),
+            new KindInfo(DeviceKind.Stylus,        "Стилус",           0xE746),
+            new KindInfo(DeviceKind.Phone,         "Телефон",          0xE32C),
+            new KindInfo(DeviceKind.Tablet,        "Планшет",          0xE330),
+            new KindInfo(DeviceKind.Laptop,        "Ноутбук",          0xE31E),
+            new KindInfo(DeviceKind.Monitor,       "Монітор / ТВ",     0xEF5B),
+            new KindInfo(DeviceKind.Camera,        "Камера",           0xE412),
+            new KindInfo(DeviceKind.Watch,         "Годинник",         0xE334),
+            new KindInfo(DeviceKind.FitnessBand,   "Фітнес-браслет",   0xEAA2),
+            new KindInfo(DeviceKind.VrHeadset,     "VR / окуляри",     0xE9FE),
+            new KindInfo(DeviceKind.Tracker,       "Трекер / мітка",   0xE0C8),
+            new KindInfo(DeviceKind.SmartHome,     "Розумний дім",     0xE88A),
+            new KindInfo(DeviceKind.Lamp,          "Лампа",            0xE0F0),
+            new KindInfo(DeviceKind.Printer,       "Принтер",          0xE8AD),
+            new KindInfo(DeviceKind.Car,           "Авто",             0xE531),
+            new KindInfo(DeviceKind.PowerBank,     "Павербанк",        0xE1A3),
+            new KindInfo(DeviceKind.Ups,           "ДБЖ / UPS",        0xE63C),
+            new KindInfo(DeviceKind.Usb,           "USB-пристрій",     0xE1E0),
+            new KindInfo(DeviceKind.Other,         "Інше",             0xE337),
         };
 
         public static KindInfo Get(DeviceKind k)
@@ -111,11 +117,12 @@ namespace ChargeTray
     }
 
     public enum TrayStyle { Percent = 0, Ring = 1, IconBar = 2, Overlay = 3, Badge = 4 }
+    public enum PanelStyle { Rings = 0, Bars = 1, Plain = 2 }
 
     [DataContract]
     public sealed class AppSettings
     {
-        const int CurrentVersion = 2;
+        const int CurrentVersion = 3;
         [DataMember] public int Version;
         [DataMember] public int RefreshSeconds;
         [DataMember] public int LowThreshold;
@@ -127,6 +134,9 @@ namespace ChargeTray
         [DataMember] public TrayStyle PinnedStyle;     // per-device icons
         [DataMember] public bool ColoredTrayText;
         [DataMember] public string PrimaryId;          // null = device with lowest charge
+        [DataMember] public bool TaskbarPanel;         // one panel on the taskbar with every active device
+        [DataMember] public PanelStyle PanelStyle;
+        [DataMember] public bool TrayIconWithPanel;    // keep the app icon in the tray while the panel is shown
         [DataMember] public List<DeviceSettings> Devices;
 
         public AppSettings() { Init(); Version = CurrentVersion; }
@@ -135,6 +145,7 @@ namespace ChargeTray
         {
             RefreshSeconds = 60; LowThreshold = 20; Notifications = true; ShowOffline = true;
             PerDeviceIcons = true; KeepVisible = true;
+            TaskbarPanel = true; PanelStyle = PanelStyle.Rings;
             MainStyle = TrayStyle.Percent; PinnedStyle = TrayStyle.Overlay;
             Devices = new List<DeviceSettings>();
         }
@@ -169,6 +180,11 @@ namespace ChargeTray
                         {
                             // v1 had no per-device mode: move existing installs to the new defaults
                             s.PerDeviceIcons = true; s.KeepVisible = true; s.PinnedStyle = TrayStyle.Overlay;
+                        }
+                        if (s.Version < 3)
+                        {
+                            // v3: devices are shown on one taskbar panel instead of separate tray icons
+                            s.TaskbarPanel = true; s.PanelStyle = PanelStyle.Rings;
                         }
                         s.Version = CurrentVersion;
                         return s;

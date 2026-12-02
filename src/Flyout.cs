@@ -20,7 +20,7 @@ namespace ChargeTray
         readonly Timer spin = new Timer { Interval = 40 };
         float spinAngle;
 
-        const int W = 380, HEADER = 64, CARD = 74, GAP = 8, PAD = 12, FOOTER = 46, MAXCARDS = 6;
+        const int W = 410, HEADER = 74, CARD = 86, GAP = 8, PAD = 12, FOOTER = 50, MAXCARDS = 6;
 
         public FlyoutForm(TrayApp app)
         {
@@ -197,14 +197,14 @@ namespace ChargeTray
             g.Clear(Theme.Bg);
 
             // header
-            using (var f = Theme.UiFont(S(17), true)) using (var b = new SolidBrush(Theme.Text))
+            using (var f = Theme.UiFont(S(21), true)) using (var b = new SolidBrush(Theme.Text))
                 g.DrawString("Заряд пристроїв", f, b, S(PAD + 4), S(12));
             int conn = app.Items.Count(i => i.Connected);
             string sub = app.LastScan.HasValue
                 ? string.Format("{0} підключено · оновлено {1:HH:mm}", conn, app.LastScan.Value)
                 : "Пошук пристроїв…";
-            using (var f = Theme.UiFont(S(12))) using (var b = new SolidBrush(Theme.Sub))
-                g.DrawString(sub, f, b, S(PAD + 5), S(37));
+            using (var f = Theme.UiFont(S(13.5f))) using (var b = new SolidBrush(Theme.Sub))
+                g.DrawString(sub, f, b, S(PAD + 5), S(44));
 
             for (int i = 0; i < 2; i++)
             {
@@ -216,10 +216,10 @@ namespace ChargeTray
                     var st = g.Save();
                     g.TranslateTransform(r.X + r.Width / 2f, r.Y + r.Height / 2f);
                     g.RotateTransform(spinAngle);
-                    Theme.DrawGlyph(g, (char)0xE72C, S(15), Theme.Accent, new RectangleF(-r.Width / 2f, -r.Height / 2f + S(1), r.Width, r.Height));
+                    Theme.DrawGlyph(g, (char)0xE72C, S(16), Theme.Accent, new RectangleF(-r.Width / 2f, -r.Height / 2f + S(1), r.Width, r.Height));
                     g.Restore(st);
                 }
-                else Theme.DrawGlyph(g, i == 0 ? (char)0xE72C : (char)0xE713, S(15), Theme.Text, new RectangleF(r.X, r.Y + S(1), r.Width, r.Height));
+                else Theme.DrawGlyph(g, i == 0 ? (char)0xE72C : (char)0xE713, S(16), Theme.Text, new RectangleF(r.X, r.Y + S(1), r.Width, r.Height));
             }
 
             // content
@@ -253,11 +253,11 @@ namespace ChargeTray
             using (var b = new SolidBrush(Color.FromArgb(28, 28, 28))) g.FillRectangle(b, 0, fy + 1, ClientSize.Width, S(FOOTER));
             var fl = FooterLink;
             Color lc = hoverBtn == 2 ? Theme.Text : Theme.Accent;
-            Theme.DrawGlyph(g, (char)0xE702, S(14), lc, new RectangleF(fl.X, fy, S(22), S(FOOTER)));
-            using (var f = Theme.UiFont(S(12.5f))) using (var b = new SolidBrush(lc))
+            Theme.DrawDevice(g, (char)0xE1A7, S(20), lc, new RectangleF(fl.X, fy, S(22), S(FOOTER)));
+            using (var f = Theme.UiFont(S(14))) using (var b = new SolidBrush(lc))
             using (var sf = new StringFormat { LineAlignment = StringAlignment.Center })
-                g.DrawString("Параметри Bluetooth", f, b, new RectangleF(fl.X + S(24), fy, S(180), S(FOOTER)), sf);
-            using (var f = Theme.UiFont(S(12))) using (var b = new SolidBrush(Theme.Sub))
+                g.DrawString("Параметри Bluetooth", f, b, new RectangleF(fl.X + S(26), fy, S(190), S(FOOTER)), sf);
+            using (var f = Theme.UiFont(S(13))) using (var b = new SolidBrush(Theme.Sub))
             using (var sf = new StringFormat { LineAlignment = StringAlignment.Center, Alignment = StringAlignment.Far })
                 g.DrawString("Низький заряд: ≤" + app.Settings.LowThreshold + "%", f, b,
                     new RectangleF(0, fy, ClientSize.Width - S(PAD + 4), S(FOOTER)), sf);
@@ -267,12 +267,12 @@ namespace ChargeTray
 
         void PaintEmpty(Graphics g, Rectangle cr)
         {
-            Theme.DrawGlyph(g, (char)0xE702, S(34), Theme.Grey, new RectangleF(0, cr.Top + S(18), cr.Width, S(50)));
-            using (var f = Theme.UiFont(S(14), true)) using (var b = new SolidBrush(Theme.Text))
+            Theme.DrawDevice(g, (char)0xE1A7, S(44), Theme.Grey, new RectangleF(0, cr.Top + S(18), cr.Width, S(50)));
+            using (var f = Theme.UiFont(S(16), true)) using (var b = new SolidBrush(Theme.Text))
             using (var sf = new StringFormat { Alignment = StringAlignment.Center })
                 g.DrawString(busy && !app.LastScan.HasValue ? "Шукаю пристрої…" : "Пристроїв із батареєю не знайдено", f, b,
-                    new RectangleF(S(20), cr.Top + S(76), cr.Width - S(40), S(24)), sf);
-            using (var f = Theme.UiFont(S(12))) using (var b = new SolidBrush(Theme.Sub))
+                    new RectangleF(S(20), cr.Top + S(76), cr.Width - S(40), S(26)), sf);
+            using (var f = Theme.UiFont(S(13))) using (var b = new SolidBrush(Theme.Sub))
             using (var sf = new StringFormat { Alignment = StringAlignment.Center })
                 g.DrawString("Підключіть навушники, мишку, клавіатуру чи геймпад — вони з'являться тут автоматично.",
                     f, b, new RectangleF(S(28), cr.Top + S(104), cr.Width - S(56), S(50)), sf);
@@ -291,24 +291,23 @@ namespace ChargeTray
             }
 
             // icon bubble
-            int d = S(44);
+            int d = S(50);
             var ic = new Rectangle(r.X + S(14), r.Y + (r.Height - d) / 2, d, d);
             using (var b = new SolidBrush(Color.FromArgb(it.Connected ? 38 : 22, lc))) g.FillEllipse(b, ic);
-            Theme.DrawGlyph(g, Kinds.Get(it.Kind).Glyph, S(20), it.Connected ? lc : Theme.Sub,
-                new RectangleF(ic.X, ic.Y + S(1), ic.Width, ic.Height));
+            Theme.DrawDevice(g, Kinds.Get(it.Kind).Glyph, S(30), it.Connected ? lc : Theme.Sub, ic);
             if (it.Charging)
             {
-                var bc = new Rectangle(ic.Right - S(16), ic.Bottom - S(16), S(18), S(18));
+                var bc = new Rectangle(ic.Right - S(17), ic.Bottom - S(17), S(20), S(20));
                 using (var b = new SolidBrush(Theme.Green)) g.FillEllipse(b, bc);
                 using (var p = new Pen(hot ? Theme.CardHover : Theme.Card, S(2))) g.DrawEllipse(p, bc);
-                Theme.DrawGlyph(g, (char)0xE945, S(10), Color.FromArgb(20, 20, 20), new RectangleF(bc.X, bc.Y + S(0.5f), bc.Width, bc.Height));
+                Theme.DrawDevice(g, Mi.Bolt, S(15), Color.FromArgb(20, 20, 20), bc);
             }
 
             // percentage
             int right = r.Right - S(14);
             string pct = it.Level.HasValue ? (it.Approximate ? "≈" : "") + it.Level.Value : "—";
-            using (var fBig = Theme.UiFont(S(22), true))
-            using (var fSm = Theme.UiFont(S(13), true))
+            using (var fBig = Theme.UiFont(S(27), true))
+            using (var fSm = Theme.UiFont(S(15), true))
             using (var b = new SolidBrush(it.Connected ? Theme.Text : Theme.Sub))
             {
                 var szP = g.MeasureString("%", fSm, PointF.Empty, StringFormat.GenericTypographic);
@@ -320,28 +319,28 @@ namespace ChargeTray
             }
 
             int tx = ic.Right + S(14);
-            int textRight = r.Right - S(86);
+            int textRight = r.Right - S(100);
 
             // badges (pinned / primary)
             int bx = textRight;
             if (it.Primary) { Theme.DrawGlyph(g, (char)0xE735, S(11), Theme.Accent, new RectangleF(bx, r.Y + S(9), S(14), S(16))); bx -= S(16); }
             if (it.Pinned) { Theme.DrawGlyph(g, (char)0xE718, S(11), Theme.Sub, new RectangleF(bx, r.Y + S(9), S(14), S(16))); bx -= S(16); }
 
-            using (var f = Theme.UiFont(S(14.5f), true)) using (var b = new SolidBrush(Theme.Text))
+            using (var f = Theme.UiFont(S(16.5f), true)) using (var b = new SolidBrush(Theme.Text))
             using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                g.DrawString(it.Name, f, b, new RectangleF(tx, r.Y + S(10), bx - tx + S(14), S(22)), sf);
+                g.DrawString(it.Name, f, b, new RectangleF(tx, r.Y + S(11), bx - tx + S(14), S(26)), sf);
 
             string status;
             if (it.Charging) status = "Заряджається";
             else if (it.Connected && it.HoursLeft.HasValue) status = it.Source + " · ще ≈" + Math.Round(it.HoursLeft.Value) + " год";
             else if (it.Connected) status = it.Source + " · підключено";
             else status = "Не підключено" + (it.LastSeen.HasValue ? " · " + Ago(it.LastSeen.Value) : "");
-            using (var f = Theme.UiFont(S(12))) using (var b = new SolidBrush(it.Charging ? Theme.Green : Theme.Sub))
+            using (var f = Theme.UiFont(S(13.5f))) using (var b = new SolidBrush(it.Charging ? Theme.Green : Theme.Sub))
             using (var sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-                g.DrawString(status, f, b, new RectangleF(tx, r.Y + S(32), textRight - tx + S(14), S(18)), sf);
+                g.DrawString(status, f, b, new RectangleF(tx, r.Y + S(38), textRight - tx + S(14), S(20)), sf);
 
             // bar
-            var bar = new RectangleF(tx + S(1), r.Bottom - S(17), textRight - tx + S(10), S(5));
+            var bar = new RectangleF(tx + S(1), r.Bottom - S(18), textRight - tx + S(10), S(5));
             using (var b = new SolidBrush(Theme.Track)) using (var p = Theme.Round(bar, S(2.5f))) g.FillPath(b, p);
             if (it.Level.HasValue && it.Level.Value > 0)
             {
@@ -424,12 +423,20 @@ namespace ChargeTray
             return it;
         }
 
+        /// <summary>Menu item with a device icon (Material Icons).</summary>
+        public static ToolStripMenuItem DeviceItem(string text, char glyph, EventHandler click)
+        {
+            var it = new ToolStripMenuItem(text) { ForeColor = Theme.Text, Image = Theme.DeviceBitmap(glyph, 18, Theme.Text) };
+            if (click != null) it.Click += click;
+            return it;
+        }
+
         public static void Apply(ToolStrip m)
         {
             m.Renderer = new Renderer();
             m.BackColor = Color.FromArgb(44, 44, 44);
             m.ForeColor = Theme.Text;
-            m.Font = Theme.UiFont(13);
+            m.Font = Theme.UiFont(14);
             m.Padding = new Padding(2, 4, 2, 4);
             foreach (ToolStripItem i in m.Items) Style(i);
         }
@@ -444,7 +451,7 @@ namespace ChargeTray
             {
                 mi.DropDown.BackColor = Color.FromArgb(44, 44, 44);
                 ((ToolStripDropDownMenu)mi.DropDown).Renderer = new Renderer();
-                mi.DropDown.Font = Theme.UiFont(13);
+                mi.DropDown.Font = Theme.UiFont(14);
                 mi.DropDown.MaximumSize = new Size(400, Screen.PrimaryScreen.WorkingArea.Height - 40);
                 foreach (ToolStripItem c in mi.DropDownItems) Style(c);
             }

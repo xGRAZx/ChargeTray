@@ -83,6 +83,7 @@ namespace ChargeTray
         readonly System.Windows.Forms.Timer timer, debounce, promoteTimer;
         int promotePasses;
         readonly FlyoutForm flyout;
+        readonly TaskbarPanel panel;
         int busy;
         readonly bool demo, noTray;
         bool exiting;
@@ -107,6 +108,12 @@ namespace ChargeTray
             main.ContextMenuStrip = BuildAppMenu(null);
             main.BalloonTipClicked += (s, e) => flyout.ShowFlyout();
             if (!noTray) main.Visible = true;
+
+            if (!demo && !noTray)
+            {
+                panel = new TaskbarPanel(id => flyout.Toggle(), PanelMenu);
+                panel.VisibleChanged += UpdateTray;
+            }
 
             promoteTimer = new System.Windows.Forms.Timer { Interval = 1500 };
             promoteTimer.Tick += (s, e) => { PromoteOwnIcons(); if (++promotePasses >= 3) promoteTimer.Stop(); };
@@ -284,18 +291,54 @@ namespace ChargeTray
                 : Items.Where(i => i.Pinned).ToList();
         }
 
+        /// <summary>Devices on the taskbar panel, in a stable order (by type, then name).</summary>
+        List<ViewItem> PanelDevices()
+        {
+            return Items.Where(i => i.Connected && i.Level.HasValue && !i.Prefs.TrayHidden)
+                        .OrderBy(i => Array.FindIndex(Kinds.All, k => k.Kind == i.Kind))
+                        .ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        }
+
+        PanelItem ToPanelItem(ViewItem i)
+        {
+            string state = i.Charging ? "заряджається"
+                : i.HoursLeft.HasValue ? "ще ≈" + Math.Round(i.HoursLeft.Value) + " год" : "підключено";
+            return new PanelItem
+            {
+                Id = i.Id, Title = i.Name, Glyph = Kinds.Get(i.Kind).Glyph, Level = i.Level,
+                Detail = Level(i) + " · " + state + (string.IsNullOrEmpty(i.Source) ? "" : " · " + i.Source),
+                Charging = i.Charging, Approx = i.Approximate,
+                Low = i.Level.HasValue && i.Level.Value <= Settings.LowThreshold,
+                LevelColor = Theme.LevelColor(i.Level, Settings.LowThreshold, true)
+            };
+        }
+
+        void PanelMenu(string id)
+        {
+            var it = id == null ? null : Items.FirstOrDefault(x => x.Id == id);
+            var m = it != null ? BuildDeviceMenu(it, true) : BuildAppMenu(null);
+            m.Closed += (s, e) => flyout.BeginInvoke((Action)(() => m.Dispose()));
+            Native.SetForegroundWindow(flyout.Handle); // so the menu closes when clicking elsewhere
+            m.Show(Cursor.Position);
+        }
+
         public void UpdateTray()
         {
             if (exiting) return;
             int size = IconSize;
             var st = Settings;
-            var show = TrayDevices();
+            bool panelMode = st.TaskbarPanel && panel != null;
+            var onPanel = panelMode ? PanelDevices() : new List<ViewItem>();
+            if (panel != null) panel.Show(onPanel.Select(ToPanelItem).ToList(), st.PanelStyle);
+            bool panelShown = panelMode && panel.Visible && onPanel.Count > 0;
+            var show = panelMode ? new List<ViewItem>() : TrayDevices();
 
-            // shared icon: always in single mode; in per-device mode only while no device has an icon
-            bool mainVisible = !st.PerDeviceIcons || show.Count == 0;
+            // shared icon: in single mode; in per-device mode only while no device has an icon;
+            // with the panel only while the panel is not on screen (or when asked to keep it)
+            bool mainVisible = panelMode ? (!panelShown || st.TrayIconWithPanel) : (!st.PerDeviceIcons || show.Count == 0);
             if (mainVisible)
             {
-                ViewItem prim = st.PerDeviceIcons ? null
+                ViewItem prim = st.PerDeviceIcons && !panelMode ? null
                     : Items.FirstOrDefault(i => i.Id == st.PrimaryId)
                       ?? Items.Where(i => i.Connected && i.Level.HasValue).OrderBy(i => i.Level).FirstOrDefault();
                 SetIcon(main, prim == null ? IdleIcon()
@@ -499,7 +542,7 @@ namespace ChargeTray
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add(DarkMenu.Item("Налаштувати пристрій…", (char)0xE70F, (s, e) => EditDevice(it)));
 
-            var kinds = DarkMenu.Item("Тип / іконка", Kinds.Get(it.Kind).Glyph, null);
+            var kinds = DarkMenu.DeviceItem("Тип / іконка", Kinds.Get(it.Kind).Glyph, null);
             var autoK = DarkMenu.Item("Автоматично (" + Kinds.Get(it.AutoKind).Label + ")", (char)0xE9F5, (s, e) => SetKind(it, DeviceKind.Auto));
             autoK.Checked = it.Prefs.Kind == DeviceKind.Auto;
             kinds.DropDownItems.Add(autoK);
@@ -507,13 +550,23 @@ namespace ChargeTray
             foreach (var k in Kinds.All)
             {
                 var kk = k.Kind;
-                var ki = DarkMenu.Item(k.Label, k.Glyph, (s, e) => SetKind(it, kk));
+                var ki = DarkMenu.DeviceItem(k.Label, k.Glyph, (s, e) => SetKind(it, kk));
                 ki.Checked = it.Prefs.Kind == kk;
                 kinds.DropDownItems.Add(ki);
             }
             m.Items.Add(kinds);
 
-            if (Settings.PerDeviceIcons)
+            if (Settings.TaskbarPanel && panel != null)
+            {
+                var onPanel = DarkMenu.Item("Показувати на панелі", (char)0xE718, (s, e) =>
+                {
+                    it.Prefs.TrayHidden = !it.Prefs.TrayHidden;
+                    SaveAndRebuild();
+                });
+                onPanel.Checked = !it.Prefs.TrayHidden;
+                m.Items.Add(onPanel);
+            }
+            else if (Settings.PerDeviceIcons)
             {
                 var inTray = DarkMenu.Item("Іконка в треї", (char)0xE718, (s, e) =>
                 {
@@ -639,6 +692,7 @@ namespace ChargeTray
             SystemEvents.PowerModeChanged -= OnPower;
             SystemEvents.UserPreferenceChanged -= OnPrefs;
             main.Visible = false; main.Dispose();
+            if (panel != null) panel.Close();
             foreach (var n in deviceIcons.Values) { n.Visible = false; n.Dispose(); }
             deviceIcons.Clear();
             Settings.Save();
@@ -662,6 +716,7 @@ namespace ChargeTray
                 }
                 SaveTraySheet(Path.Combine(dir, "tray.png"));
                 SaveTaskbarMock(Path.Combine(dir, "taskbar.png"));
+                SavePanelSheet(Path.Combine(dir, "panel.png"));
                 var it0 = Items.FirstOrDefault();
                 if (it0 != null)
                     using (var dlg = new DeviceDialog(this, it0))
@@ -745,6 +800,39 @@ namespace ChargeTray
                     using (var ic = IdleIcon()) { g.DrawIcon(ic, new Rectangle(x, 16, 16, 16)); x += 24; }
                 using (var f = new Font("Segoe UI", 9f)) using (var b = new SolidBrush(Color.White))
                     g.DrawString("9:44:49", f, b, x + 12, 15);
+                bmp.Save(file);
+            }
+        }
+
+        /// <summary>The taskbar panel in every style, dark and light taskbar, hover on the second device.</summary>
+        void SavePanelSheet(string file)
+        {
+            var items = PanelDevices().Select(ToPanelItem).ToList();
+            if (items.Count == 0) return;
+            var bmps = new List<Bitmap>();
+            foreach (bool light in new[] { false, true })
+                foreach (PanelStyle st in Enum.GetValues(typeof(PanelStyle)))
+                {
+                    PanelRenderer.Layout lay;
+                    bmps.Add(PanelRenderer.Render(items, st, 1f, 48, false, light, st == PanelStyle.Rings ? 1 : -1, Theme.DeviceFamily, out lay));
+                }
+            Size tipSize;
+            var tip = PanelRenderer.RenderTip(items[Math.Min(1, items.Count - 1)], 1f, out tipSize);
+            int w = bmps.Max(b => b.Width) + 40, h = bmps.Count * 56 + tip.Height + 30;
+            using (var bmp = new Bitmap(Math.Max(w, tip.Width + 40), h))
+            using (var g = Graphics.FromImage(bmp))
+            {
+                g.Clear(Color.FromArgb(24, 24, 24));
+                for (int i = 0; i < bmps.Count; i++)
+                {
+                    bool light = i >= bmps.Count / 2;
+                    using (var b = new SolidBrush(light ? Color.FromArgb(238, 238, 238) : Color.FromArgb(32, 32, 36)))
+                        g.FillRectangle(b, 0, 8 + i * 56, bmp.Width, 48);
+                    g.DrawImage(bmps[i], 20, 8 + i * 56);
+                    bmps[i].Dispose();
+                }
+                g.DrawImage(tip, 20, bmps.Count * 56 + 16);
+                tip.Dispose();
                 bmp.Save(file);
             }
         }

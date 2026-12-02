@@ -49,6 +49,8 @@ $fw = [System.Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
 $refs = 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Management.dll', 'System.Runtime.Serialization.dll', 'System.Xml.dll', 'System.Web.Extensions.dll' |
         ForEach-Object { "/r:" + (Join-Path $fw $_) }
 $src = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object { $_.FullName }
-& $csc /nologo /target:winexe /optimize+ /langversion:latest /platform:anycpu "/out:$out\ChargeTray.exe" "/win32icon:$ico" "/win32manifest:$root\app.manifest" @refs @src
+# device icons: Material Icons by Google (Apache 2.0, see res\MaterialIcons-LICENSE.txt), embedded in the exe
+$res = "/resource:$root\res\MaterialIcons-Regular.ttf,ChargeTray.MaterialIcons.ttf"
+& $csc /nologo /target:winexe /optimize+ /langversion:latest /platform:anycpu "/out:$out\ChargeTray.exe" "/win32icon:$ico" "/win32manifest:$root\app.manifest" $res @refs @src
 if ($LASTEXITCODE -ne 0) { throw "Build failed" }
 Write-Host "OK -> $out\ChargeTray.exe"
