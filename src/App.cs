@@ -45,10 +45,36 @@ namespace ChargeTray
                 System.IO.File.WriteAllText(diag + 1 < args.Length ? args[diag + 1] : "chargetray-diag.txt", report, System.Text.Encoding.UTF8);
                 return;
             }
-            bool demo = args.Any(a => a.Equals("--demo", StringComparison.OrdinalIgnoreCase));
-            bool exitReq = args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));
+            Func<string, bool> has = name => args.Any(a => a.Equals(name, StringComparison.OrdinalIgnoreCase));
+            bool demo = has("--demo");
+            bool exitReq = has("--exit");
+
+            // update / install / uninstall (no tray icon, no single-instance lock)
+            int au = Array.FindIndex(args, a => a.Equals("--apply-update", StringComparison.OrdinalIgnoreCase));
+            if (au >= 0 && au + 2 < args.Length)
+            {
+                int pid;
+                int.TryParse(args[au + 2], out pid);
+                Updater.Apply(args[au + 1], pid);
+                return;
+            }
+            if (has("--uninstall") || has("--install") || (AppInfo.IsSetupFile && !demo && !exitReq))
+            {
+                try { Native.SetProcessDPIAware(); } catch { }
+                Application.EnableVisualStyles();
+                Application.SetCompatibleTextRenderingDefault(false);
+                if (has("--uninstall")) Installer.Uninstall(has("--quiet"));
+                else if (has("--quiet"))
+                {
+                    Installer.Install(!has("--no-autostart"), false);
+                    System.Diagnostics.Process.Start(AppInfo.InstalledExe);
+                }
+                else Application.Run(new SetupForm());
+                return;
+            }
+
             bool created;
-            using (var mutex = new Mutex(true, demo ? "ChargeTray.Demo" : "ChargeTray.SingleInstance", out created))
+            using (var mutex = new Mutex(true, demo ? "ChargeTray.Demo" : Installer.MutexName, out created))
             {
                 if (!created)
                 {
@@ -80,8 +106,13 @@ namespace ChargeTray
         readonly NotifyIcon main;
         readonly Dictionary<string, NotifyIcon> deviceIcons = new Dictionary<string, NotifyIcon>();
         readonly Dictionary<string, bool> lowNotified = new Dictionary<string, bool>();
-        readonly System.Windows.Forms.Timer timer, debounce, promoteTimer;
+        readonly System.Windows.Forms.Timer timer, debounce, promoteTimer, holdTimer;
+        System.Windows.Forms.Timer updateTimer;
         int promotePasses;
+        bool holdMain;          // app icon shown only to carry a notification
+        Action balloonAction;   // what a click on the current notification does
+        UpdateInfo update;      // newer release found on GitHub
+        string notifiedTag;
         readonly FlyoutForm flyout;
         readonly TaskbarPanel panel;
         int busy;
@@ -106,8 +137,11 @@ namespace ChargeTray
             main.Icon = IdleIcon();
             main.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) flyout.Toggle(); };
             main.ContextMenuStrip = BuildAppMenu(null);
-            main.BalloonTipClicked += (s, e) => flyout.ShowFlyout();
+            main.BalloonTipClicked += OnBalloonClicked;
+            main.BalloonTipClosed += (s, e) => ReleaseHold();
             if (!noTray) main.Visible = true;
+            holdTimer = new System.Windows.Forms.Timer { Interval = 30000 };
+            holdTimer.Tick += (s, e) => ReleaseHold();
 
             if (!demo && !noTray)
             {
@@ -128,7 +162,112 @@ namespace ChargeTray
             SystemEvents.PowerModeChanged += OnPower;
             SystemEvents.UserPreferenceChanged += OnPrefs;
             if (!demo) { FixAutostartPath(); ListenForSignals(); }
+            if (!demo && !noTray)
+            {
+                Installer.RefreshRegistration();
+                updateTimer = new System.Windows.Forms.Timer { Interval = 20000 };
+                updateTimer.Tick += (s, e) =>
+                {
+                    updateTimer.Interval = 6 * 3600 * 1000;
+                    if (Settings.AutoUpdate) CheckForUpdates(false);
+                };
+                updateTimer.Start();
+                if (args.Any(a => a.Equals("--updated", StringComparison.OrdinalIgnoreCase)))
+                {
+                    Updater.CleanupLater();
+                    var once = new System.Windows.Forms.Timer { Interval = 4000 };
+                    once.Tick += (s, e) =>
+                    {
+                        once.Stop(); once.Dispose();
+                        Notify("ChargeTray оновлено", "Тепер у вас версія " + AppInfo.VersionText + ".", ToolTipIcon.Info, null);
+                    };
+                    once.Start();
+                }
+            }
             RefreshAsync();
+        }
+
+        // ------------------------------------------------------------------ notifications
+        /// <summary>
+        /// Shows a Windows notification. In panel mode there may be no tray icon to attach it to:
+        /// then the app icon is shown just for the notification and hidden again afterwards.
+        /// </summary>
+        public void Notify(string title, string text, ToolTipIcon icon, Action click, string deviceId = null)
+        {
+            if (noTray || exiting) return;
+            NotifyIcon n = null;
+            if (deviceId != null && deviceIcons.TryGetValue(deviceId, out n) && !n.Visible) n = null;
+            if (n == null) n = main.Visible ? main : deviceIcons.Values.FirstOrDefault(x => x.Visible);
+            if (n == null)
+            {
+                n = main;
+                holdMain = true;
+                main.Visible = true;
+                holdTimer.Stop(); holdTimer.Start();
+            }
+            balloonAction = click;
+            n.ShowBalloonTip(10000, title, text, icon);
+        }
+
+        void OnBalloonClicked(object s, EventArgs e)
+        {
+            var a = balloonAction ?? (() => flyout.ShowFlyout());
+            balloonAction = null;
+            ReleaseHold();
+            a();
+        }
+
+        void ReleaseHold()
+        {
+            holdTimer.Stop();
+            if (!holdMain) return;
+            holdMain = false;
+            UpdateTray();
+        }
+
+        // ------------------------------------------------------------------ updates
+        public void CheckForUpdates(bool manual)
+        {
+            if (demo) return;
+            ThreadPool.QueueUserWorkItem(_ =>
+            {
+                UpdateInfo u = null;
+                Exception err = null;
+                try { u = Updater.Check(); }
+                catch (Exception ex) { err = ex; Scanner.Log("update check: " + ex.Message); }
+                try { flyout.BeginInvoke((Action)(() => OnUpdateChecked(u, err, manual))); } catch { }
+            });
+        }
+
+        void OnUpdateChecked(UpdateInfo u, Exception err, bool manual)
+        {
+            if (exiting) return;
+            update = u;
+            if (u == null)
+            {
+                if (manual)
+                    MessageBox.Show(err != null ? "Не вдалося перевірити оновлення:\n" + err.Message
+                                                : "У вас остання версія ChargeTray (" + AppInfo.VersionText + ").",
+                        "ChargeTray", MessageBoxButtons.OK, err != null ? MessageBoxIcon.Warning : MessageBoxIcon.Information);
+                return;
+            }
+            if (manual) { ShowUpdate(); return; }
+            if (u.Tag == Settings.SkipVersion || u.Tag == notifiedTag) return;
+            notifiedTag = u.Tag;
+            Notify("Доступна нова версія ChargeTray " + u.VersionText, "Натисніть, щоб подивитися, що нового, і оновити.",
+                ToolTipIcon.Info, ShowUpdate);
+        }
+
+        public void ShowUpdate()
+        {
+            if (update == null || exiting) return;
+            flyout.HideFlyout();
+            using (var f = new UpdateForm(update))
+            {
+                var r = f.ShowDialog();
+                if (f.Skip) { Settings.SkipVersion = update.Tag; Settings.Save(); }
+                if (r == DialogResult.OK) ExitApp();
+            }
         }
 
         public static int IconSize { get { return SystemInformation.SmallIconSize.Width; } }
@@ -242,20 +381,12 @@ namespace ChargeTray
                 if (i.Level.Value <= Settings.LowThreshold && !i.Charging)
                 {
                     if (!was && Settings.Notifications && i.Prefs.NotifyLow && !noTray)
-                        BalloonHost(i.Id).ShowBalloonTip(8000, "Низький заряд: " + i.Name,
-                            "Залишилось " + i.Level.Value + "%. Час поставити на зарядку.", ToolTipIcon.Warning);
+                        Notify("Низький заряд: " + i.Name, "Залишилось " + i.Level.Value + "%. Час поставити на зарядку.",
+                            ToolTipIcon.Warning, null, i.Id);
                     lowNotified[i.Id] = true;
                 }
                 else if (i.Level.Value > Settings.LowThreshold + 5 || i.Charging) lowNotified[i.Id] = false;
             }
-        }
-
-        NotifyIcon BalloonHost(string id)
-        {
-            NotifyIcon n;
-            if (deviceIcons.TryGetValue(id, out n) && n.Visible) return n;
-            if (main.Visible) return main;
-            return deviceIcons.Values.FirstOrDefault(x => x.Visible) ?? main;
         }
 
         // ------------------------------------------------------------------ tray icons
@@ -335,7 +466,7 @@ namespace ChargeTray
 
             // shared icon: in single mode; in per-device mode only while no device has an icon;
             // with the panel only while the panel is not on screen (or when asked to keep it)
-            bool mainVisible = panelMode ? (!panelShown || st.TrayIconWithPanel) : (!st.PerDeviceIcons || show.Count == 0);
+            bool mainVisible = holdMain || (panelMode ? (!panelShown || st.TrayIconWithPanel) : (!st.PerDeviceIcons || show.Count == 0));
             if (mainVisible)
             {
                 ViewItem prim = st.PerDeviceIcons && !panelMode ? null
@@ -363,7 +494,7 @@ namespace ChargeTray
                     n = NewIcon(UidFor(i.Prefs));
                     string id = i.Id;
                     n.MouseUp += (s, e) => { if (e.Button == MouseButtons.Left) flyout.Toggle(); };
-                    n.BalloonTipClicked += (s, e) => flyout.ShowFlyout();
+                    n.BalloonTipClicked += OnBalloonClicked;
                     n.ContextMenuStrip = new ContextMenuStrip();
                     n.ContextMenuStrip.Opening += (s, e) =>
                     {
@@ -518,6 +649,9 @@ namespace ChargeTray
             m.Items.Clear();
             m.Items.Add(DarkMenu.Item("Відкрити", (char)0xE8A7, (s, e) => flyout.ShowFlyout()));
             m.Items.Add(DarkMenu.Item("Оновити зараз", (char)0xE72C, (s, e) => RefreshAsync()));
+            Func<string> updText = () => update != null ? "Встановити версію " + update.VersionText + "…" : "Перевірити оновлення програми";
+            var upd = DarkMenu.Item(updText(), (char)0xE896, (s, e) => { if (update != null) ShowUpdate(); else CheckForUpdates(true); });
+            if (!demo) m.Items.Add(upd);
             m.Items.Add(new ToolStripSeparator());
             m.Items.Add(DarkMenu.Item("Налаштування…", (char)0xE713, (s, e) => OpenSettings()));
             var auto = DarkMenu.Item("Запускати разом з Windows", (char)0, (s, e) => { Autostart = !Autostart; });
@@ -529,7 +663,7 @@ namespace ChargeTray
             if (into == null)
             {
                 DarkMenu.Apply(m);
-                m.Opening += (s, e) => auto.Checked = Autostart;
+                m.Opening += (s, e) => { auto.Checked = Autostart; upd.Text = updText(); };
             }
             return m;
         }
@@ -672,6 +806,8 @@ namespace ChargeTray
         /// <summary>If the exe was moved, point the autostart entry at the new location.</summary>
         static void FixAutostartPath()
         {
+            // a portable copy must not take autostart over from the installed one
+            if (Installer.IsInstalled && !AppInfo.IsInstalledCopy) return;
             try
             {
                 using (var k = Registry.CurrentUser.OpenSubKey(RunKey, true))
@@ -688,7 +824,8 @@ namespace ChargeTray
         {
             if (exiting) return;
             exiting = true;
-            timer.Stop(); debounce.Stop(); promoteTimer.Stop();
+            timer.Stop(); debounce.Stop(); promoteTimer.Stop(); holdTimer.Stop();
+            if (updateTimer != null) updateTimer.Stop();
             SystemEvents.PowerModeChanged -= OnPower;
             SystemEvents.UserPreferenceChanged -= OnPrefs;
             main.Visible = false; main.Dispose();
@@ -741,9 +878,30 @@ namespace ChargeTray
                     };
                     dlg.ShowDialog();
                 }
+                SnapForm(new SetupForm(), Path.Combine(dir, "setup.png"));
+                SnapForm(new UpdateForm(new UpdateInfo
+                {
+                    Version = new Version(AppInfo.Version.Major, AppInfo.Version.Minor, AppInfo.Version.Build + 1),
+                    Notes = "## Що нового\n- Панель на панелі завдань показує час роботи гарнітури\n- **Виправлено**: іконки після зміни теми\n- Підтримка нових донглів HATOR"
+                }), Path.Combine(dir, "update.png"));
                 ExitApp();
             };
             t.Start();
+        }
+
+        static void SnapForm(Form dlg, string file)
+        {
+            using (dlg)
+            {
+                dlg.Shown += (a, b) =>
+                {
+                    Application.DoEvents();
+                    using (var bmp = new Bitmap(dlg.Width, dlg.Height))
+                    { dlg.DrawToBitmap(bmp, new Rectangle(0, 0, bmp.Width, bmp.Height)); bmp.Save(file); }
+                    dlg.Close();
+                };
+                dlg.ShowDialog();
+            }
         }
 
         /// <summary>Every device × every style at 16/24/32 px, the 16 px ones also magnified ×4.</summary>

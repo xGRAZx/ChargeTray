@@ -7,3 +7,6 @@ obj/
 .vs/
 .vscode/
 *.user
+
+# release output (release.ps1)
+dist/

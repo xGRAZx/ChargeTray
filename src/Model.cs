@@ -137,6 +137,8 @@ namespace ChargeTray
         [DataMember] public bool TaskbarPanel;         // one panel on the taskbar with every active device
         [DataMember] public PanelStyle PanelStyle;
         [DataMember] public bool TrayIconWithPanel;    // keep the app icon in the tray while the panel is shown
+        [DataMember] public bool AutoUpdate;           // look for a new GitHub release and offer it
+        [DataMember] public string SkipVersion;        // release tag the user chose to skip
         [DataMember] public List<DeviceSettings> Devices;
 
         public AppSettings() { Init(); Version = CurrentVersion; }
@@ -146,6 +148,7 @@ namespace ChargeTray
             RefreshSeconds = 60; LowThreshold = 20; Notifications = true; ShowOffline = true;
             PerDeviceIcons = true; KeepVisible = true;
             TaskbarPanel = true; PanelStyle = PanelStyle.Rings;
+            AutoUpdate = true;
             MainStyle = TrayStyle.Percent; PinnedStyle = TrayStyle.Overlay;
             Devices = new List<DeviceSettings>();
         }

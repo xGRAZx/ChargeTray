@@ -301,7 +301,8 @@ namespace ChargeTray
             AddLabel("Загальні", x, y, 16, true); y += S(34);
             var auto = AddCheck("Запускати разом з Windows", TrayApp.Autostart, x, y); y += S(30);
             var notif = AddCheck("Сповіщення про низький заряд", st.Notifications, x, y); y += S(30);
-            var offline = AddCheck("Показувати відключені пристрої (останній заряд)", st.ShowOffline, x, y); y += S(38);
+            var offline = AddCheck("Показувати відключені пристрої (останній заряд)", st.ShowOffline, x, y); y += S(30);
+            var upd = AddCheck("Автоматично перевіряти оновлення", st.AutoUpdate, x, y); y += S(38);
 
             AddLabel("Поріг низького заряду, %", x, y + S(3), 14); var thr = AddNumber(st.LowThreshold, 5, 60, col, y, S(90)); y += S(38);
             AddLabel("Інтервал оновлення, секунд", x, y + S(3), 14); var intv = AddNumber(st.RefreshSeconds, 10, 900, col, y, S(90)); y += S(46);
@@ -345,6 +346,7 @@ namespace ChargeTray
                      x, y, 12.5f, false, Theme.Sub).MaximumSize = new Size(w - 2 * x, 0);
             y += S(52);
 
+            AddLabel("ChargeTray " + AppInfo.VersionText, x, y + S(9), 13, false, Theme.Sub);
             var ok = AddButton("Зберегти", true, w - x - S(130) * 2 - S(8), y, S(130));
             var cancel = AddButton("Скасувати", false, w - x - S(130), y, S(130));
             ClientSize = new Size(w, y + S(34) + S(18));
@@ -354,6 +356,7 @@ namespace ChargeTray
             {
                 try { TrayApp.Autostart = auto.Checked; } catch { }
                 st.Notifications = notif.Checked;
+                st.AutoUpdate = upd.Checked;
                 st.ShowOffline = offline.Checked;
                 st.LowThreshold = (int)thr.Value;
                 st.RefreshSeconds = (int)intv.Value;
