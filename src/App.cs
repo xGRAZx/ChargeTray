@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -19,6 +19,7 @@ namespace ChargeTray
         public bool Connected, Charging, Approximate, Pinned, Primary;
         public DeviceKind Kind, AutoKind;
         public DateTime? LastSeen;
+        public double? HoursLeft;
         public DeviceSettings Prefs;
     }
 
@@ -27,6 +28,23 @@ namespace ChargeTray
         [STAThread]
         static void Main(string[] args)
         {
+            int diag = Array.FindIndex(args, a => a.Equals("--diag", StringComparison.OrdinalIgnoreCase));
+            if (diag >= 0)
+            {
+                // ChargeTray.exe --diag report.txt : HID collections and what each module reads (no UI)
+                string report;
+                try
+                {
+                    var sb = new System.Text.StringBuilder(HidDevices.Diagnose());
+                    sb.AppendLine("Full scan:");
+                    foreach (var d in Scanner.Scan())
+                        sb.AppendLine(string.Format("  {0} | {1} | {2}% {3}| {4}", d.Id, d.Name, d.Level, d.Charging ? "charging " : "", d.Source));
+                    report = sb.ToString();
+                }
+                catch (Exception ex) { report = ex.ToString(); }
+                System.IO.File.WriteAllText(diag + 1 < args.Length ? args[diag + 1] : "chargetray-diag.txt", report, System.Text.Encoding.UTF8);
+                return;
+            }
             bool demo = args.Any(a => a.Equals("--demo", StringComparison.OrdinalIgnoreCase));
             bool exitReq = args.Any(a => a.Equals("--exit", StringComparison.OrdinalIgnoreCase));
             bool created;
@@ -173,8 +191,10 @@ namespace ChargeTray
                 var p = Settings.For(d.Id, true);
                 if (p.Hidden) continue;
                 if (!d.Connected && !Settings.ShowOffline) continue;
-                list.Add(Make(p, d.Name, d.Source, d.Connected ? d.Level : (p.LastLevel >= 0 ? p.LastLevel : d.Level),
-                    d.Connected, d.Charging, d.Approximate, d.AutoKind, d.Connected ? DateTime.Now : p.LastSeen));
+                var vi = Make(p, d.Name, d.Source, d.Connected ? d.Level : (p.LastLevel >= 0 ? p.LastLevel : d.Level),
+                    d.Connected, d.Charging, d.Approximate, d.AutoKind, d.Connected ? DateTime.Now : p.LastSeen);
+                vi.HoursLeft = d.Connected ? d.HoursLeft : null;
+                list.Add(vi);
             }
             if (Settings.ShowOffline)
                 foreach (var p in Settings.Devices)

@@ -46,7 +46,7 @@ $bw.Close()
 
 # --- compile
 $fw = [System.Runtime.InteropServices.RuntimeEnvironment]::GetRuntimeDirectory()
-$refs = 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Management.dll', 'System.Runtime.Serialization.dll', 'System.Xml.dll' |
+$refs = 'System.dll', 'System.Core.dll', 'System.Drawing.dll', 'System.Windows.Forms.dll', 'System.Management.dll', 'System.Runtime.Serialization.dll', 'System.Xml.dll', 'System.Web.Extensions.dll' |
         ForEach-Object { "/r:" + (Join-Path $fw $_) }
 $src = Get-ChildItem (Join-Path $root 'src') -Filter *.cs | ForEach-Object { $_.FullName }
 & $csc /nologo /target:winexe /optimize+ /langversion:latest /platform:anycpu "/out:$out\ChargeTray.exe" "/win32icon:$ico" "/win32manifest:$root\app.manifest" @refs @src

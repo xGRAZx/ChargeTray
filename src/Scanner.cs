@@ -18,6 +18,10 @@ namespace ChargeTray
             try { ScanBluetooth(list); } catch (Exception ex) { Log("bt: " + ex.Message); }
             try { ScanSystemBatteries(list); } catch (Exception ex) { Log("wmi: " + ex.Message); }
             try { ScanXInput(list); } catch (Exception ex) { Log("xinput: " + ex.Message); }
+            try { LogitechGHub.Scan(list); } catch (Exception ex) { Log("ghub: " + (ex.InnerException ?? ex).Message); }
+            // USB / 2.4 GHz devices: Sony, Nintendo, Razer, HATOR-type dongles, Logitech HID++ (when G HUB is not running)
+            bool ghub = System.Diagnostics.Process.GetProcessesByName("lghub_agent").Length > 0;
+            try { HidDevices.Scan(list, ghub); } catch (Exception ex) { Log("hid: " + ex.Message); }
             return list;
         }
 

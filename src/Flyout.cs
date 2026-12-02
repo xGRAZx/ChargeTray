@@ -333,6 +333,7 @@ namespace ChargeTray
 
             string status;
             if (it.Charging) status = "Заряджається";
+            else if (it.Connected && it.HoursLeft.HasValue) status = it.Source + " · ще ≈" + Math.Round(it.HoursLeft.Value) + " год";
             else if (it.Connected) status = it.Source + " · підключено";
             else status = "Не підключено" + (it.LastSeen.HasValue ? " · " + Ago(it.LastSeen.Value) : "");
             using (var f = Theme.UiFont(S(12))) using (var b = new SolidBrush(it.Charging ? Theme.Green : Theme.Sub))

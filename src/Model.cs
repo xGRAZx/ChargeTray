@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Runtime.Serialization;
@@ -82,6 +82,7 @@ namespace ChargeTray
         public DeviceKind AutoKind = DeviceKind.Bluetooth;
         public DateTime? LastSeen;
         public bool FromCache;       // level is the last known value
+        public double? HoursLeft;    // estimated runtime, when the source knows it (Logitech G HUB)
     }
 
     [DataContract]
