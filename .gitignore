@@ -1,0 +1,9 @@
+# build output (build.ps1 creates it)
+bin/
+obj/
+*.tmp
+
+# editors
+.vs/
+.vscode/
+*.user
